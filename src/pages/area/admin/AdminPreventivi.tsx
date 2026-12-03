@@ -12,7 +12,7 @@ import { messaggioErrore, supabase } from '../../../lib/supabase'
 import type { Ticket } from '../../../lib/types'
 import { esegui, useQuery } from '../../../lib/useQuery'
 import { AdminListinoConfiguratore } from './AdminListinoConfiguratore'
-import { AdminOfferte } from './AdminOfferte'
+import { AdminOfferte, CodiciSconto } from './AdminOfferte'
 
 const COLORI_STATO: Record<StatoOrdine, string> = {
   richiesto: 'bg-amber-50 text-amber-700',
@@ -648,7 +648,7 @@ function ModelloContratto() {
   )
 }
 
-const SCHEDE = { ordini: 'Richieste', offerte: 'Offerte', listino: 'Listino prezzi e servizi', modello: 'Modello contratto' } as const
+const SCHEDE = { ordini: 'Richieste', offerte: 'Offerte', codici: 'Codici sconto', listino: 'Listino prezzi e servizi', modello: 'Modello contratto' } as const
 type Scheda = keyof typeof SCHEDE
 
 export default function AdminPreventivi() {
@@ -715,6 +715,8 @@ export default function AdminPreventivi() {
 
       {scheda === 'offerte' ? (
         <AdminOfferte />
+      ) : scheda === 'codici' ? (
+        <CodiciSconto />
       ) : scheda === 'modello' ? (
         <ModelloContratto />
       ) : scheda === 'listino' ? (
