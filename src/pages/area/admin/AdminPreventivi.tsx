@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../../../auth/AuthProvider'
 import { Icon } from '../../../components/Icon'
 import { RiepilogoPreventivo } from '../../../components/RiepilogoPreventivo'
@@ -8,6 +9,7 @@ import { BUCKET_ALLEGATI, circa } from '../../../lib/configuratore'
 import { formatData, formatDataOra, formatEuro, parseNumero } from '../../../lib/format'
 import { ETICHETTE_STATO_ORDINE, linkOrdine, scaricaContratto, type OrdineSito, type StatoOrdine } from '../../../lib/ordini'
 import { messaggioErrore, supabase } from '../../../lib/supabase'
+import type { Ticket } from '../../../lib/types'
 import { esegui, useQuery } from '../../../lib/useQuery'
 import { AdminListinoConfiguratore } from './AdminListinoConfiguratore'
 import { AdminOfferte } from './AdminOfferte'
@@ -73,6 +75,28 @@ function giorniFa(iso: string): string {
   return g <= 0 ? 'oggi' : g === 1 ? 'ieri' : `${g} giorni fa`
 }
 
+/** Ticket aperti dal checkout di questo ordine. */
+function TicketOrdineAdmin({ ordineId }: { ordineId: string }) {
+  const { dati } = useQuery(
+    () => esegui<Ticket[]>(supabase.from('tickets').select('*').eq('ordine_id', ordineId).order('ultimo_messaggio_il', { ascending: false })),
+    [ordineId],
+  )
+  if (!Array.isArray(dati) || dati.length === 0) return null
+  return (
+    <div className="space-y-2 rounded-xl border border-slate-200 p-4">
+      <h3 className="font-semibold text-slate-900">Ticket su questo ordine</h3>
+      <div className="flex flex-wrap gap-2">
+        {dati.map((t) => (
+          <Link key={t.id} to={`/area/ticket/${t.id}`} className="btn-secondary py-1.5 text-xs">
+            <Icon name="chat" className="h-4 w-4" /> n. {t.numero} · {t.stato}
+            {t.ultimo_autore === 'richiedente' && t.stato === 'aperto' ? ' · da rispondere' : ''}
+          </Link>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function DettaglioOrdine({ ordine, onSalvato }: { ordine: OrdineSito; onSalvato: () => void }) {
   const modificabile = ordine.stato === 'richiesto' || ordine.stato === 'preventivo_inviato'
   const det = ordine.dettaglio_preventivo
@@ -99,6 +123,27 @@ function DettaglioOrdine({ ordine, onSalvato }: { ordine: OrdineSito; onSalvato:
   const [anteprima, setAnteprima] = useState<string | null>(null)
 
   const link = linkOrdine(ordine.token)
+
+  /** Email al cliente con il link al checkout: se non parte, resta il link da copiare a mano. */
+  async function spedisciEmail() {
+    const { data: r, error: errMail } = await supabase.functions.invoke('invia-preventivo', { body: { id: ordine.id } })
+    setEsito(
+      !errMail && r?.inviata
+        ? `Preventivo inviato: il cliente ha ricevuto la email a ${ordine.cliente_email}.`
+        : 'Preventivo salvato, ma la email al cliente non è partita: copia il link e mandalo a mano.',
+    )
+  }
+
+  async function rimanda() {
+    setErrore(null)
+    setEsito(null)
+    setAttesa(true)
+    try {
+      await spedisciEmail()
+    } finally {
+      setAttesa(false)
+    }
+  }
 
   async function salva(nuovoStato: StatoOrdine | null) {
     setErrore(null)
@@ -138,13 +183,7 @@ function DettaglioOrdine({ ordine, onSalvato }: { ordine: OrdineSito; onSalvato:
         .eq('id', ordine.id)
       if (error) throw error
       if (nuovoStato === 'preventivo_inviato') {
-        // Email al cliente con il link: se non parte, resta il link da copiare a mano
-        const { data: r, error: errMail } = await supabase.functions.invoke('invia-preventivo', { body: { id: ordine.id } })
-        setEsito(
-          !errMail && r?.inviata
-            ? `Preventivo inviato: il cliente ha ricevuto la email a ${ordine.cliente_email}.`
-            : 'Preventivo salvato, ma la email al cliente non è partita: copia il link e mandalo a mano.',
-        )
+        await spedisciEmail()
       } else {
         setEsito('Salvato.')
       }
@@ -305,6 +344,8 @@ function DettaglioOrdine({ ordine, onSalvato }: { ordine: OrdineSito; onSalvato:
         </div>
       )}
 
+      <TicketOrdineAdmin ordineId={ordine.id} />
+
       {ordine.allegati?.length > 0 && (
         <div className="space-y-2 rounded-xl border border-slate-200 p-4">
           <h3 className="font-semibold text-slate-900">Materiali caricati dal cliente</h3>
@@ -356,6 +397,12 @@ function DettaglioOrdine({ ordine, onSalvato }: { ordine: OrdineSito; onSalvato:
         }}
       >
         <h3 className="font-semibold text-slate-900">Preventivo</h3>
+        {ordine.codice_sconto && (
+          <p className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">
+            Il cliente ha usato il codice <strong>{ordine.codice_sconto}</strong> (−{formatEuro(ordine.sconto_importo)}, prezzo prima{' '}
+            {formatEuro(ordine.prezzo_pieno)}).{modificabile && ' Il prezzo qui sotto è già scontato: se lo cambi, il codice viene tolto.'}
+          </p>
+        )}
         {ordine.stato === 'richiesto' && (
           <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
             {ordine.approvazione_manuale
@@ -437,6 +484,11 @@ function DettaglioOrdine({ ordine, onSalvato }: { ordine: OrdineSito; onSalvato:
             <button type="submit" disabled={attesa} className="btn-primary">
               {attesa && <Spinner className="h-4 w-4" />}
               {ordine.stato === 'richiesto' ? 'Invia preventivo al cliente' : 'Salva modifiche'}
+            </button>
+          )}
+          {ordine.stato === 'preventivo_inviato' && (
+            <button type="button" className="btn-secondary" disabled={attesa} onClick={rimanda}>
+              <Icon name="mail" className="h-4 w-4" /> Rimanda l&apos;email
             </button>
           )}
           {ordine.stato === 'preventivo_inviato' && (

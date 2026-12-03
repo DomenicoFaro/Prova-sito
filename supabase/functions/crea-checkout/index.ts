@@ -21,7 +21,8 @@ Deno.serve(async (req) => {
     if (nome.length < 2 || nome.length > 200) return json({ error: 'Scrivi nome e cognome per accettare il contratto.' }, 400)
 
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
-    const { data: o, error } = await db.from('ordini_siti').select('*').eq('token', token).maybeSingle()
+    const leggi = () => db.from('ordini_siti').select('*').eq('token', token).maybeSingle()
+    let { data: o, error } = await leggi()
     if (error) throw error
     if (!o) return json({ error: 'Ordine non trovato.' }, 404)
     if (o.stato === 'pagato') return json({ error: 'Ordine già pagato.' }, 409)
@@ -29,6 +30,15 @@ Deno.serve(async (req) => {
     // Richiesta in verifica manuale: si paga solo dopo che FormaWeb ha confermato l'importo (preventivo_il lo imposta l'admin)
     if (o.approvazione_manuale && !o.preventivo_il) {
       return json({ error: "Il pagamento sarà disponibile appena FormaWeb avrà confermato l'importo." }, 409)
+    }
+
+    // Il codice sconto potrebbe essere scaduto o esaurito da quando è stato inserito
+    if (o.codice_sconto) {
+      const { data: problema, error: errCod } = await db.rpc('_codice_ricontrolla', { p_ordine: o.id })
+      if (errCod) throw errCod
+      if (problema) return json({ error: `${problema} L'abbiamo tolto: ricarica la pagina e controlla il nuovo importo.` }, 409)
+      ;({ data: o, error } = await leggi())
+      if (error || !o) throw error ?? new Error('Ordine sparito')
     }
 
     const importo = Math.round(Number(o.acconto ?? o.prezzo) * 100)
@@ -69,6 +79,7 @@ Deno.serve(async (req) => {
               ['Email', o.cliente_email],
               ['Firmato da', nome],
               ['Prezzo totale', euro(o.prezzo)],
+              ...(o.codice_sconto ? ([['Codice sconto', `${o.codice_sconto} (−${euro(o.sconto_importo)})`]] as [string, string][]) : []),
               ['Da pagare ora', euro(o.acconto ?? o.prezzo)],
               ['Consegna', o.consegna_giorni ? `${o.consegna_giorni} giorni` : '—'],
             ],
@@ -77,6 +88,14 @@ Deno.serve(async (req) => {
         })
         if (!ok) await db.from('ordini_siti').update({ email_accettazione_inviata: false }).eq('id', o.id)
       }
+    }
+
+    // Una sola pagina di pagamento valida: quella aperta prima potrebbe avere un importo superato
+    if (o.stripe_session_id) {
+      await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(o.stripe_session_id)}/expire`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${stripeKey}` },
+      }).catch(() => {})
     }
 
     const form = new URLSearchParams({

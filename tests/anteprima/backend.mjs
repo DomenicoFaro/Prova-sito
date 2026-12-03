@@ -29,6 +29,8 @@ export async function preparaDb() {
   await db.exec(sql('clienti_recensioni.sql'))
   await db.exec(sql('notifiche_push.sql'))
   await db.exec(sql('ticket_tutti.sql'))
+  await db.exec(sql('notifiche_email.sql'))
+  await db.exec(sql('checkout.sql'))
   return db
 }
 

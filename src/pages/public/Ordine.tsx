@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
+import { CodiceSconto, TicketAcquisto } from '../../components/CheckoutExtra'
 import { Icon } from '../../components/Icon'
 import { RiepilogoPreventivo } from '../../components/RiepilogoPreventivo'
 import { Seo } from '../../components/Seo'
 import { TestoContratto } from '../../components/TestoContratto'
 import { Caricamento, MessaggioErrore, MessaggioSuccesso, Spinner } from '../../components/ui'
 import { formatData, formatDataOra, formatEuro } from '../../lib/format'
-import { avviaPagamento, ETICHETTE_STATO_ORDINE, linkOrdine, scaricaContratto, stampaContratto, type OrdineCliente } from '../../lib/ordini'
+import { avviaPagamento, ETICHETTE_STATO_ORDINE, linkOrdine, salvaOrdine, scaricaContratto, stampaContratto, type CheckoutOrdine, type OrdineCliente } from '../../lib/ordini'
 import { messaggioErrore, supabase } from '../../lib/supabase'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -26,6 +27,8 @@ export default function Ordine() {
   const tornatoDalPagamento = params.get('pagato') === '1'
 
   const [ordine, setOrdine] = useState<OrdineCliente | null>(null)
+  // Null finché supabase/checkout.sql non è stato eseguito: la pagina funziona lo stesso, senza codici e ticket
+  const [checkout, setCheckout] = useState<CheckoutOrdine | null>(null)
   const [caricamento, setCaricamento] = useState(true)
   const [errore, setErrore] = useState<string | null>(null)
   const [firmatario, setFirmatario] = useState('')
@@ -43,9 +46,17 @@ export default function Ordine() {
     }
     if (!silenzioso) setCaricamento(true)
     try {
-      const { data, error } = await supabase.rpc('leggi_ordine', { p_token: token })
+      const [{ data, error }, extra] = await Promise.all([
+        supabase.rpc('leggi_ordine', { p_token: token }),
+        supabase.rpc('leggi_checkout', { p_token: token }),
+      ])
       if (error) throw error
-      setOrdine((data as OrdineCliente | null) ?? null)
+      const o = (data as OrdineCliente | null) ?? null
+      setOrdine(o)
+      const c = extra.data as CheckoutOrdine | null
+      setCheckout(!extra.error && Array.isArray(c?.ticket) ? c : null)
+      // Chi apre il link dall'email lo ritrova anche su questo dispositivo
+      if (o) salvaOrdine({ token, nome: o.nome_attivita || o.tipo_sito || 'Il mio sito', data: o.created_at })
       setErrore(null)
     } catch (e) {
       setErrore(messaggioErrore(e))
@@ -70,6 +81,8 @@ export default function Ordine() {
     return () => clearInterval(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inAttesaConferma])
+
+  const aggiorna = () => carica(true)
 
   async function accettaEPaga() {
     setErroreAzione(null)
@@ -124,7 +137,10 @@ export default function Ordine() {
               Ordine {ordine.numero_ordine}
               {inProva && <span className="ml-2 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">Prova di un mese</span>}
             </p>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">{ordine.nome_attivita || ordine.tipo_sito || 'Il tuo sito'}</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              {ordine.stato === 'preventivo_inviato' ? 'Checkout · ' : ''}
+              {ordine.nome_attivita || ordine.tipo_sito || 'Il tuo sito'}
+            </h1>
             <p className="mt-1 text-sm text-slate-500">Stato: {ETICHETTE_STATO_ORDINE[ordine.stato]}</p>
           </div>
           <button onClick={copiaLink} className="btn-secondary text-xs">
@@ -191,6 +207,29 @@ export default function Ordine() {
                   )}
                   {ordine.nota_preventivo && (
                     <p className="mt-4 rounded-xl bg-slate-50 p-3 text-sm whitespace-pre-line text-slate-700">{ordine.nota_preventivo}</p>
+                  )}
+                  {checkout && (
+                    <div className="mt-5 space-y-3 border-t border-slate-100 pt-5">
+                      <CodiceSconto token={token} checkout={checkout} onCambiato={aggiorna} />
+                      {checkout.codice_sconto && (
+                        <dl className="space-y-1 text-sm">
+                          <div className="flex justify-between gap-4 text-slate-600">
+                            <dt>Prezzo prima del codice</dt>
+                            <dd className="tabular-nums">
+                              <s>{formatEuro(checkout.prezzo_pieno)}</s>
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-4 font-medium text-emerald-700">
+                            <dt>Sconto</dt>
+                            <dd className="tabular-nums">−{formatEuro(checkout.sconto_importo)}</dd>
+                          </div>
+                          <div className="flex justify-between gap-4 font-bold text-slate-900">
+                            <dt>Nuovo prezzo</dt>
+                            <dd className="tabular-nums">{formatEuro(ordine.prezzo)}</dd>
+                          </div>
+                        </dl>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -265,6 +304,8 @@ export default function Ordine() {
             )}
           </>
         )}
+
+        {checkout && <TicketAcquisto token={token} ticket={checkout.ticket} onCambiato={aggiorna} />}
 
         {ordine.dettaglio_preventivo && ordine.stato !== 'annullato' && (
           <div className="card p-5 sm:p-6">
