@@ -42,7 +42,7 @@ Deno.serve(async (req) => {
         titolo: 'Il tuo preventivo è pronto',
         intro: [
           `Ciao ${o.cliente_nome}, grazie per averci scelto! Abbiamo preparato il preventivo per il tuo sito${o.nome_attivita ? ` «${o.nome_attivita}»` : ''}.`,
-          'Dal pulsante qui sotto puoi leggere il contratto, accettarlo e pagare online in pochi minuti.',
+          'Dal pulsante qui sotto apri il tuo checkout: leggi il contratto, inserisci l’eventuale codice sconto e paghi online. Nella stessa pagina puoi aprire un ticket per farci una domanda.',
         ],
         dettagli: [
           ['Ordine', numero],
@@ -52,7 +52,7 @@ Deno.serve(async (req) => {
           ['Consegna', o.consegna_giorni ? `${o.consegna_giorni} giorni` : '—'],
         ],
         citazione: o.nota_preventivo ? { titolo: 'Messaggio da Forma Web', testo: o.nota_preventivo } : undefined,
-        pulsante: { testo: 'Vedi il preventivo e paga', url: `${sito()}/ordine/${o.token}` },
+        pulsante: { testo: 'Vai al checkout', url: `${sito()}/ordine/${o.token}` },
         chiusura: ['Hai domande? Rispondi pure a questa email, ti risponderemo il prima possibile.'],
       },
     })

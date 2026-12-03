@@ -59,7 +59,28 @@ export interface OrdineSito {
   metodo_pagamento: 'stripe' | 'contanti'
   prova_fino_al: string | null
   saldo_dopo_prova: number | null
+  /** Codice sconto usato al checkout (supabase/checkout.sql). `prezzo` è già scontato. */
+  codice_sconto?: string | null
+  sconto_importo?: number | null
+  prezzo_pieno?: number | null
   created_at: string
+}
+
+export interface TicketOrdine {
+  token: string
+  numero: number
+  oggetto: string
+  stato: 'aperto' | 'chiuso'
+  ultimo_messaggio_il: string
+  da_leggere: boolean
+}
+
+/** Risposta di `leggi_checkout`. */
+export interface CheckoutOrdine {
+  codice_sconto: string | null
+  sconto_importo: number | null
+  prezzo_pieno: number | null
+  ticket: TicketOrdine[]
 }
 
 /** Cosa vede il cliente del proprio ordine (risposta di `leggi_ordine`). */
