@@ -130,7 +130,7 @@ interface Codice {
 }
 
 /** Codici che il cliente scrive al checkout (supabase/checkout.sql). */
-function CodiciSconto() {
+export function CodiciSconto() {
   const { dati, errore, ricarica } = useQuery(async () => {
     const [codici, ordini] = await Promise.all([
       esegui<Codice[]>(supabase.from('codici_sconto').select('*').order('created_at', { ascending: false })),
@@ -180,7 +180,7 @@ function CodiciSconto() {
   }
 
   return (
-    <section className="card mt-5 max-w-3xl space-y-4 p-5">
+    <section className="card max-w-3xl space-y-4 p-5">
       <div>
         <h3 className="font-semibold text-slate-900">Codici sconto</h3>
         <p className="mt-1 text-sm text-slate-600">
@@ -301,7 +301,6 @@ export function AdminOfferte() {
         </div>
       )}
       <Modulo impostazioni={dati} onSalvato={ricarica} />
-      <CodiciSconto />
     </>
   )
 }
