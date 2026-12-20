@@ -113,6 +113,44 @@ export async function creaCassaforteCliente(clienteId: string, admin: CryptoKey)
   if (error) throw error
 }
 
+/**
+ * Genera un nuovo codice per il cliente e ricifra con quello tutti gli accessi già salvati.
+ * Serve la chiave attuale del cliente (si ottiene con apriComeAdmin).
+ * Se qualcosa va storto a metà, rimette i dati com'erano.
+ */
+export async function cambiaCodiceCliente(clienteId: string, admin: CryptoKey, chiaveAttuale: CryptoKey) {
+  const { data, error } = await supabase.from('accessi_cliente').select('id, dati').eq('cliente_id', clienteId)
+  if (error) throw error
+  const righe = data as { id: string; dati: string }[]
+  const contesto = `accesso:${clienteId}`
+
+  const codice = nuovoCodice()
+  const { chiave, riga } = await nuovaSerratura(pulisciCodice(codice), `verifica:${clienteId}`)
+  const ricifrati = await Promise.all(
+    righe.map(async (r) => ({ id: r.id, dati: await cifra(chiave, await decifra(chiaveAttuale, r.dati, contesto), contesto) })),
+  )
+
+  const fatti: string[] = []
+  try {
+    for (const r of ricifrati) {
+      const { error: e } = await supabase.from('accessi_cliente').update({ dati: r.dati }).eq('id', r.id)
+      if (e) throw e
+      fatti.push(r.id)
+    }
+    const { error: e } = await supabase
+      .from('cassaforte_clienti')
+      .update({ ...riga, codice_cifrato: await cifra(admin, codice, `codice:${clienteId}`) })
+      .eq('cliente_id', clienteId)
+    if (e) throw e
+  } catch (e) {
+    for (const id of fatti) {
+      await supabase.from('accessi_cliente').update({ dati: righe.find((r) => r.id === id)!.dati }).eq('id', id)
+    }
+    throw e
+  }
+  return codice
+}
+
 export const apriComeCliente = (codice: string, riga: RigaCassaforteCliente) =>
   apri(pulisciCodice(codice), riga, `verifica:${riga.cliente_id}`, 'Codice errato.')
 
