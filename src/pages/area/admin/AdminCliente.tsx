@@ -5,6 +5,7 @@ import { Icon } from '../../../components/Icon'
 import { Caricamento, IntestazionePagina, MessaggioErrore, MessaggioSuccesso, Modale, Spinner, Vuoto } from '../../../components/ui'
 import {
   apriCassaforte,
+  cambiaCodiceCliente,
   apriComeAdmin,
   chiaveAdminAperta,
   chiudiCassaforte,
@@ -315,6 +316,16 @@ function CassaforteAdmin({ clienteId }: { clienteId: string }) {
               <ValoreSegreto etichetta="Codice del cliente" valore={cliente.dati.aperta.codice} nascosto />
             </dl>
             <p className="mt-2 text-xs text-slate-500">Consegnalo al cliente: gli serve, dopo l'accesso, per leggere email e password del suo sito.</p>
+            <button
+              className="btn-secondary mt-3"
+              disabled={lavoro}
+              onClick={() => {
+                if (!window.confirm('Generare un nuovo codice? Quello vecchio smetterà di funzionare e dovrai consegnare il nuovo al cliente.')) return
+                prova(async () => { await cambiaCodiceCliente(clienteId, chiave, cliente.dati!.aperta!.chiave); cliente.ricarica() })
+              }}
+            >
+              {lavoro ? <Spinner className="h-4 w-4" /> : <Icon name="lock" className="h-4 w-4" />} Cambia codice
+            </button>
           </div>
           <Accessi clienteId={clienteId} chiave={cliente.dati.aperta.chiave} modificabile />
         </>
