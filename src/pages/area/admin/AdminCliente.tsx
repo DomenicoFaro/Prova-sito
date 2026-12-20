@@ -6,6 +6,7 @@ import { Caricamento, IntestazionePagina, MessaggioErrore, MessaggioSuccesso, Mo
 import {
   apriCassaforte,
   cambiaCodiceCliente,
+  cambiaPasswordPrincipale,
   apriComeAdmin,
   chiaveAdminAperta,
   chiudiCassaforte,
@@ -332,6 +333,68 @@ function CassaforteAdmin({ clienteId }: { clienteId: string }) {
       ) : (
         <Caricamento />
       )}
+      {chiave && <CambiaPasswordPrincipale onCambiata={setChiave} />}
     </section>
+  )
+}
+
+function CambiaPasswordPrincipale({ onCambiata }: { onCambiata: (k: CryptoKey) => void }) {
+  const [aperto, setAperto] = useState(false)
+  const [attuale, setAttuale] = useState('')
+  const [nuova, setNuova] = useState('')
+  const [nuova2, setNuova2] = useState('')
+  const [lavoro, setLavoro] = useState(false)
+  const [msg, setMsg] = useState<{ ok: boolean; testo: string } | null>(null)
+
+  async function invia(e: FormEvent) {
+    e.preventDefault()
+    if (nuova.length < 10) return setMsg({ ok: false, testo: 'La nuova password deve avere almeno 10 caratteri.' })
+    if (nuova !== nuova2) return setMsg({ ok: false, testo: 'Le due password non coincidono.' })
+    setMsg(null)
+    setLavoro(true)
+    try {
+      onCambiata(await cambiaPasswordPrincipale(attuale, nuova))
+      setMsg({ ok: true, testo: 'Password principale cambiata. Scrivila in un posto sicuro: non si può recuperare.' })
+      setAttuale('')
+      setNuova('')
+      setNuova2('')
+      setAperto(false)
+    } catch (err) {
+      setMsg({ ok: false, testo: messaggioErrore(err) })
+    } finally {
+      setLavoro(false)
+    }
+  }
+
+  return (
+    <div className="max-w-lg space-y-3">
+      {msg && (msg.ok ? <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{msg.testo}</p> : <MessaggioErrore>{msg.testo}</MessaggioErrore>)}
+      {!aperto ? (
+        <button className="btn-secondary" onClick={() => setAperto(true)}>
+          <Icon name="lock" className="h-4 w-4" /> Cambia password principale
+        </button>
+      ) : (
+        <form onSubmit={invia} className="card space-y-4 p-5 sm:p-6">
+          <div>
+            <label className="label" htmlFor="pp0">Password principale attuale</label>
+            <input id="pp0" type="password" className="input" autoComplete="off" value={attuale} onChange={(e) => setAttuale(e.target.value)} />
+          </div>
+          <div>
+            <label className="label" htmlFor="pp1">Nuova password principale</label>
+            <input id="pp1" type="password" className="input" autoComplete="new-password" value={nuova} onChange={(e) => setNuova(e.target.value)} />
+          </div>
+          <div>
+            <label className="label" htmlFor="pp2">Ripetila</label>
+            <input id="pp2" type="password" className="input" autoComplete="new-password" value={nuova2} onChange={(e) => setNuova2(e.target.value)} />
+          </div>
+          <div className="flex gap-2">
+            <button className="btn-primary" disabled={lavoro || !attuale || !nuova}>
+              {lavoro && <Spinner className="h-4 w-4" />} Cambia
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => setAperto(false)}>Annulla</button>
+          </div>
+        </form>
+      )}
+    </div>
   )
 }

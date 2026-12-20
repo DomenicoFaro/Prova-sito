@@ -88,6 +88,46 @@ export async function apriCassaforte(password: string, riga: RigaCassaforte) {
   return (chiaveAdmin = await apri(password, riga, 'cassaforte', 'Password principale errata.'))
 }
 
+/**
+ * Cambia la password principale: serve quella attuale. Ricifra con la nuova il codice di ogni cliente
+ * (gli accessi dei clienti non cambiano). Se qualcosa fallisce a metà rimette tutto com'era.
+ * Richiede supabase/cassaforte_cambia_password.sql.
+ */
+export async function cambiaPasswordPrincipale(attuale: string, nuova: string) {
+  const riga = await leggiCassaforte()
+  if (!riga) throw new Error('La cassaforte non esiste ancora.')
+  const vecchiaChiave = await apri(attuale, riga, 'cassaforte', 'Password principale attuale errata.')
+  const { chiave, riga: nuovaRiga } = await nuovaSerratura(nuova, 'cassaforte')
+
+  const { data, error } = await supabase.from('cassaforte_clienti').select('cliente_id, codice_cifrato')
+  if (error) throw error
+  const vecchi = data as { cliente_id: string; codice_cifrato: string }[]
+  const ricifrati = await Promise.all(
+    vecchi.map(async (r) => {
+      const contesto = `codice:${r.cliente_id}`
+      return { cliente_id: r.cliente_id, codice_cifrato: await cifra(chiave, await decifra(vecchiaChiave, r.codice_cifrato, contesto), contesto) }
+    }),
+  )
+
+  const fatti: string[] = []
+  try {
+    for (const r of ricifrati) {
+      const { error: e } = await supabase.from('cassaforte_clienti').update({ codice_cifrato: r.codice_cifrato }).eq('cliente_id', r.cliente_id)
+      if (e) throw e
+      fatti.push(r.cliente_id)
+    }
+    const { data: aggiornate, error: e } = await supabase.from('cassaforte').update(nuovaRiga).eq('id', 1).select('id')
+    if (e) throw e
+    if (!aggiornate?.length) throw new Error('Modifica non consentita: esegui supabase/cassaforte_cambia_password.sql su Supabase.')
+  } catch (e) {
+    for (const id of fatti) {
+      await supabase.from('cassaforte_clienti').update({ codice_cifrato: vecchi.find((r) => r.cliente_id === id)!.codice_cifrato }).eq('cliente_id', id)
+    }
+    throw e
+  }
+  return (chiaveAdmin = chiave)
+}
+
 /* ---------- Cassaforte del cliente ---------- */
 
 const pulisciCodice = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, '')
